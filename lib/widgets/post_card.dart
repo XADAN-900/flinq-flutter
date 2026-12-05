@@ -69,11 +69,11 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
     if (!mounted) return;
     setState(() => _tLoading = false);
     if (r == null) {
-      showSnack(context, S(target).translateFailed);
+      showSnack(context, tr('Çeviri başarısız'));
       return;
     }
     if (r['src'] == target || r['text']!.trim() == _p.caption.trim()) {
-      showSnack(context, S(target).get('alreadyYourLanguage'));
+      showSnack(context, tr('Zaten senin dilinde'));
       return;
     }
     setState(() => _tCaption = r['text']);
@@ -427,10 +427,10 @@ class _PostCardState extends State<PostCard> with SingleTickerProviderStateMixin
                     padding: const EdgeInsets.only(top: 3),
                     child: Text(
                       _tLoading
-                          ? S.of(context).translating
+                          ? tr('Çevriliyor…')
                           : (_tCaption != null
-                              ? S.of(context).showOriginal
-                              : S.of(context).translate),
+                              ? tr('Orijinali göster')
+                              : tr('Çevir')),
                       style: TextStyle(
                           color: theme.hintColor, fontWeight: FontWeight.w600, fontSize: 13),
                     ),

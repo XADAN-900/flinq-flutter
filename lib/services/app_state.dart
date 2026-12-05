@@ -74,9 +74,10 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   String get languageCode {
     final l = _lang;
-    if (l != null && kLanguages.contains(l)) return l;
+    if (l != null && l.isNotEmpty) return l;
+    // Cihazın gerçek dili — 7 ile sınırlı DEĞİL; arayüz çalışırken bu dile çevrilir.
     final dev = WidgetsBinding.instance.platformDispatcher.locale.languageCode;
-    return kLanguages.contains(dev) ? dev : 'tr';
+    return dev.isNotEmpty ? dev : 'tr';
   }
 
   bool get hasChosenLanguage => _lang != null;
