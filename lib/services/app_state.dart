@@ -143,6 +143,21 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   // Oturum
   // ------------------------------------------------------------------
   Future<void> _onAuth(User? u) async {
+    // Beklenmedik oturum düşmesine karşı koruma: kullanıcı kendisi çıkış yapmadıysa
+    // ve elimizde bir oturum varken boş (null) bir durum gelirse, bu çoğu zaman
+    // token yenilenirken oluşan GEÇİCİ bir boşluktur. Hemen çıkış yapmak yerine
+    // kısa süre bekleyip oturumun gerçekten gidip gitmediğini doğrularız.
+    if (u == null && !_loggingOut && user != null) {
+      await Future.delayed(const Duration(seconds: 3));
+      final back = auth.currentUser;
+      if (back != null) {
+        // Oturum geri geldi; kullanıcıyı çıkarma.
+        user = back;
+        ready = true;
+        notifyListeners();
+        return;
+      }
+    }
     final prev = user?.uid;
     user = u;
     if (u?.uid != prev) {
@@ -446,14 +461,22 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     return null;
   }
 
+  bool _loggingOut = false;
+
   Future<void> logout({bool deleted = false}) async {
-    if (!deleted) _setPresence(false);
-    final u = uid;
-    await NativeBridge.clearSession();
-    await OfflineStore.clearAll();
-    if (u != null) await NotificationService.unregisterToken(db, u);
-    await NotificationService.cancelAll();
-    await auth.signOut();
+    _loggingOut = true;
+    try {
+      if (!deleted) _setPresence(false);
+      final u = uid;
+      await NativeBridge.clearSession();
+      await OfflineStore.clearAll();
+      if (u != null) await NotificationService.unregisterToken(db, u);
+      await NotificationService.cancelAll();
+      await auth.signOut();
+    } finally {
+      // _onAuth(null) işlensin diye kısa gecikmeden sonra bayrağı indir.
+      Future.delayed(const Duration(seconds: 1), () => _loggingOut = false);
+    }
   }
 
   // ------------------------------------------------------------------
