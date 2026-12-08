@@ -150,9 +150,11 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     // kısa süre bekleyip oturumun gerçekten gidip gitmediğini doğrularız.
     if (u == null && !_loggingOut && user != null) {
       await Future.delayed(const Duration(seconds: 3));
-      final back = auth.currentUser;
+      var back = auth.currentUser;
+      // Oturum hâlâ yoksa, sakladığımız bilgiyle sessizce tekrar giriş dene.
+      if (back == null && await _ensureSecureSession()) back = auth.currentUser;
       if (back != null) {
-        // Oturum geri geldi; kullanıcıyı çıkarma.
+        // Oturum geri geldi / kurtarıldı; kullanıcıyı çıkarma.
         user = back;
         ready = true;
         notifyListeners();
@@ -318,6 +320,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
         if (email.isEmpty) return 'Bu hesap için kullanıcı adıyla giriş henüz hazır değil. Bir kez e-postanla giriş yap.';
       }
       await auth.signInWithEmailAndPassword(email: email, password: password);
+      _saveCreds(email, password);
       return null;
     } on FirebaseAuthException catch (e) {
       return _authError(e);
@@ -356,6 +359,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       });
       await db.ref('usernames/${username.toLowerCase()}').set({'uid': u.uid, 'username': username});
       await db.ref('emails/${username.toLowerCase()}').set(u.email ?? email).catchError((_) {});
+      _saveCreds(email, password);
       return null;
     } on FirebaseAuthException catch (e) {
       return _authError(e);
@@ -464,8 +468,39 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   bool _loggingOut = false;
 
+  // ---- Oturum kurtarma: giriş bilgisini yerelde saklayıp, oturum beklenmedik
+  //      şekilde düşerse otomatik (sessiz) tekrar giriş yaparız. Böylece
+  //      uygulama "kendiliğinden çıkış" yapmaz.
+  void _saveCreds(String email, String pw) {
+    try {
+      prefs.setString('cEmail', base64Encode(utf8.encode(email)));
+      prefs.setString('cPw', base64Encode(utf8.encode(pw)));
+    } catch (_) {}
+  }
+
+  void _clearCreds() {
+    prefs.remove('cEmail');
+    prefs.remove('cPw');
+  }
+
+  Future<bool> _ensureSecureSession() async {
+    if (auth.currentUser != null) return true;
+    final e = prefs.getString('cEmail');
+    final p = prefs.getString('cPw');
+    if (e == null || p == null) return false;
+    try {
+      final email = utf8.decode(base64Decode(e));
+      final pw = utf8.decode(base64Decode(p));
+      await auth.signInWithEmailAndPassword(email: email, password: pw);
+      return auth.currentUser != null;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> logout({bool deleted = false}) async {
     _loggingOut = true;
+    _clearCreds();
     try {
       if (!deleted) _setPresence(false);
       final u = uid;
