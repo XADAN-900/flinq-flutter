@@ -143,19 +143,40 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   // ------------------------------------------------------------------
   // Oturum
   // ------------------------------------------------------------------
+  bool _recovering = false;
+  bool get _hasSavedCreds =>
+      prefs.getString('cEmail') != null && prefs.getString('cPw') != null;
+
   Future<void> _onAuth(User? u) async {
-    // Beklenmedik oturum düşmesine karşı koruma: kullanıcı kendisi çıkış yapmadıysa
-    // ve elimizde bir oturum varken boş (null) bir durum gelirse, bu çoğu zaman
-    // token yenilenirken oluşan GEÇİCİ bir boşluktur. Hemen çıkış yapmak yerine
-    // kısa süre bekleyip oturumun gerçekten gidip gitmediğini doğrularız.
-    if (u == null && !_loggingOut && user != null) {
-      await Future.delayed(const Duration(seconds: 3));
+    // Beklenmedik oturum düşmesine karşı koruma. Kullanıcı kendisi çıkış yapmadığı
+    // sürece boş (null) bir durum gelirse hemen çıkış YAPMAYIZ:
+    //  - Çalışırken düştüyse (user!=null): kısa bir boşluk olabilir, 3 sn bekleriz.
+    //  - Soğuk başlangıçta (user==null, uygulama yeni açıldı) oturum yoksa:
+    //    sakladığımız bilgiyle sessizce tekrar giriş deneriz.
+    // Her iki durumda da kurtarma başarısızsa gerçek çıkışa düşeriz.
+    if (u == null && !_loggingOut && !_recovering) {
+      if (user != null) await Future.delayed(const Duration(seconds: 3));
       var back = auth.currentUser;
-      // Oturum hâlâ yoksa, sakladığımız bilgiyle sessizce tekrar giriş dene.
-      if (back == null && await _ensureSecureSession()) back = auth.currentUser;
+      if (back == null && _hasSavedCreds) {
+        _recovering = true;
+        try {
+          if (await _ensureSecureSession()) back = auth.currentUser;
+        } finally {
+          _recovering = false;
+        }
+      }
       if (back != null) {
         // Oturum geri geldi / kurtarıldı; kullanıcıyı çıkarma.
+        final prev = user?.uid;
         user = back;
+        if (back.uid != prev) {
+          await _stop();
+          me = null;
+          following = {};
+          notifications = [];
+          _notifInit = false;
+          _start(back.uid);
+        }
         ready = true;
         notifyListeners();
         return;
